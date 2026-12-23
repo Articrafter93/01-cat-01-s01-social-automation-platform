@@ -1,14 +1,11 @@
-import { z } from "zod";
-import { ok, handleRouteError } from "@/lib/api/responses";
+import { fail, ok, handleRouteError, readJson } from "@/lib/api/responses";
 import { requireApiRole } from "@/server/auth/guard";
+import { resolveReviewerIdentity } from "@/server/auth/reviewer";
 import { createPublication, listPublications } from "@/server/services/publications-service";
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
-    await requireApiRole("editor");
-    z.object({
-      status: z.string().optional(),
-    }).parse(Object.fromEntries(new URL(request.url).searchParams));
+    await requireApiRole("/api/publications", "GET");
     return ok(await listPublications());
   } catch (error) {
     return handleRouteError(error);
@@ -17,9 +14,13 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireApiRole("editor");
-    const body = await request.json();
-    const publication = await createPublication(body);
+    await requireApiRole("/api/publications", "POST");
+    const author = await resolveReviewerIdentity();
+    if (!author) {
+      return fail("Authentication required", 401);
+    }
+
+    const publication = await createPublication(await readJson(request), author);
     return ok(publication, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

@@ -1,29 +1,33 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { hasRole } from "@/server/auth/rbac";
+import { getRequiredRole } from "@/server/auth/policy";
+import { hasRole, isUserRole } from "@/server/auth/rbac";
 import { DomainError } from "@/lib/api/errors";
 import type { UserRole } from "@/lib/types";
 
 /**
- * Authoritative authorization boundary (Node runtime).
+ * Authoritative authorization boundary.
  *
- * RBAC is enforced here — in the route handlers and pages that run in the
- * Node.js runtime — rather than in Edge middleware. Edge middleware cannot
- * decode the (encrypted) Auth.js session without pulling Node-only crypto into
- * the Edge bundle, and middleware-only authorization is fragile besides. The
- * middleware provides only a coarse unauthenticated redirect; these guards are
- * the real boundary and run on every protected request.
+ * RBAC is enforced here, in the route handlers and pages, and not in proxy.ts: a matcher that misses a
+ * path, or a request that skips the proxy, must not be enough to get in. The proxy only sends away
+ * requests without a session cookie, and never reads the role.
+ *
+ * Both guards take the route and look its role up in the map (policy.ts), the same one the menu and
+ * the buttons read. A route that is not in the map is refused to everybody.
  */
 
-async function resolveRole(): Promise<{ role: UserRole } | null> {
-  const session = await auth();
-  const user = session?.user;
+/** The role of this session, or null without a session or with a role that is not one of ours. */
+async function resolveRole(): Promise<UserRole | null> {
+  const role = (await auth())?.user?.role;
+  return isUserRole(role) ? role : null;
+}
 
-  if (!user) {
-    return null;
+function requiredRoleFor(pathname: string, method: string): UserRole {
+  const required = getRequiredRole(pathname, method);
+  if (!required) {
+    throw new Error(`${method} ${pathname} has no role in the route map.`);
   }
-
-  return { role: (user.role ?? "editor") as UserRole };
+  return required;
 }
 
 /**
@@ -31,18 +35,19 @@ async function resolveRole(): Promise<{ role: UserRole } | null> {
  * `handleRouteError` maps to a JSON response. Call inside the handler's
  * try/catch before any work.
  */
-export async function requireApiRole(minimumRole: UserRole): Promise<UserRole> {
-  const resolved = await resolveRole();
+export async function requireApiRole(pathname: string, method: string): Promise<UserRole> {
+  const minimumRole = requiredRoleFor(pathname, method);
+  const role = await resolveRole();
 
-  if (!resolved) {
+  if (!role) {
     throw new DomainError("Authentication required", 401);
   }
 
-  if (!hasRole(resolved.role, minimumRole)) {
+  if (!hasRole(role, minimumRole)) {
     throw new DomainError("Forbidden", 403);
   }
 
-  return resolved.role;
+  return role;
 }
 
 /**
@@ -52,16 +57,17 @@ export async function requireApiRole(minimumRole: UserRole): Promise<UserRole> {
  * surface an explicit "access denied" notice instead of bouncing the user
  * silently (a silent bounce reads as a bug to anyone evaluating the app).
  */
-export async function requirePageRole(minimumRole: UserRole, pathname: string): Promise<UserRole> {
-  const resolved = await resolveRole();
+export async function requirePageRole(pathname: string): Promise<UserRole> {
+  const minimumRole = requiredRoleFor(pathname, "GET");
+  const role = await resolveRole();
 
-  if (!resolved) {
+  if (!role) {
     redirect(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
   }
 
-  if (!hasRole(resolved.role, minimumRole)) {
+  if (!hasRole(role, minimumRole)) {
     redirect(`/dashboard?denied=${encodeURIComponent(pathname)}&need=${minimumRole}`);
   }
 
-  return resolved.role;
+  return role;
 }

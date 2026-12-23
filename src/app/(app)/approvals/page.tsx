@@ -1,17 +1,24 @@
+import type { Metadata } from "next";
 import { CheckCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ApprovalActions } from "@/components/publications/approval-actions";
-import { ChannelChip } from "@/components/publications/channel-chip";
+import { DraftText } from "@/components/publications/draft-text";
 import { StatusBadge } from "@/components/publications/status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { revisionsOf } from "@/lib/draft-rules";
 import { listPublications } from "@/server/services/publications-service";
 import { requirePageRole } from "@/server/auth/guard";
+import { actionsFor } from "@/server/auth/publication-actions";
+import { resolveReviewerIdentity } from "@/server/auth/reviewer";
+
+export const metadata: Metadata = { title: "Approval inbox" };
 
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
-  await requirePageRole("approver", "/approvals");
-  const tasks = (await listPublications()).filter((task) => ["needs_approval", "draft"].includes(task.status));
+  const role = await requirePageRole("/approvals");
+  const signedInAs = (await resolveReviewerIdentity()) ?? "the signed-in account";
+  const tasks = (await listPublications()).filter((task) => task.status === "needs_approval");
 
   return (
     <AppShell currentPath="/approvals" eyebrow="Editorial gate" title="Approval inbox">
@@ -33,7 +40,7 @@ export default async function ApprovalsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle>{task.title}</CardTitle>
-                  <CardDescription>{task.sourceUrl}</CardDescription>
+                  <CardDescription className="[overflow-wrap:anywhere]">{task.sourceUrl}</CardDescription>
                 </div>
                 <StatusBadge status={task.status} />
               </div>
@@ -42,15 +49,7 @@ export default async function ApprovalsPage() {
               <div className="space-y-4">
                 {(task.drafts ?? []).map((draft) => (
                   <div key={draft.id} className="rounded-[24px] border border-border bg-background/60 p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <ChannelChip channel={draft.channel} />
-                      <span className="text-xs text-muted-foreground">{draft.characterCount} chars</span>
-                    </div>
-                    <p className="mt-3 text-sm font-semibold">{draft.headline}</p>
-                    <p className="mt-2 text-sm text-muted-foreground">{draft.body}</p>
-                    {draft.validationWarnings.length > 0 ? (
-                      <p className="mt-3 text-xs text-warning-foreground">{draft.validationWarnings.join(" ")}</p>
-                    ) : null}
+                    <DraftText draft={draft} />
                   </div>
                 ))}
               </div>
@@ -59,7 +58,12 @@ export default async function ApprovalsPage() {
                 <p className="text-sm font-semibold">Actions</p>
                 <p className="mt-1 text-sm text-muted-foreground">Approve or send the task back for changes from here.</p>
                 <div className="mt-4">
-                  <ApprovalActions publicationId={task.id} showRetry={false} />
+                  <ApprovalActions
+                    publicationId={task.id}
+                    actions={actionsFor(role, task.status, null)}
+                    signedInAs={signedInAs}
+                    revisions={revisionsOf(task.drafts)}
+                  />
                 </div>
               </div>
             </CardContent>

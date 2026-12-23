@@ -1,4 +1,4 @@
-import { handleRouteError, fail, ok } from "@/lib/api/responses";
+import { handleRouteError, fail, ok, readJson } from "@/lib/api/responses";
 import { approvalActionSchema } from "@/lib/schemas";
 import { rejectPublication } from "@/server/services/publications-service";
 import { requireApiRole } from "@/server/auth/guard";
@@ -7,15 +7,15 @@ import { z } from "zod";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireApiRole("approver");
+    await requireApiRole("/api/publications/[id]/reject", "POST");
     const reviewer = await resolveReviewerIdentity();
     if (!reviewer) {
       return fail("Authentication required", 401);
     }
 
-    const body = approvalActionSchema.parse(await request.json());
+    const body = approvalActionSchema.parse(await readJson(request));
     const { id } = z.object({ id: z.string().min(1) }).parse(await params);
-    const publication = await rejectPublication(id, reviewer, body.note, body.channel);
+    const publication = await rejectPublication(id, reviewer, body.note, body.channel, body.revisions);
 
     if (!publication) {
       return fail("Publication not found", 404);

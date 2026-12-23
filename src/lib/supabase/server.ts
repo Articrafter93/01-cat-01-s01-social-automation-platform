@@ -6,11 +6,11 @@ export { hasSupabaseServerConfig };
 
 export function getSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !key) {
     throw new DomainError(
-      "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and a server or publishable key in .env.local.",
+      "Supabase is not configured. Set its URL and its server key.",
       503,
     );
   }

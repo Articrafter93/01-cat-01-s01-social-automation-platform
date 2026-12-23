@@ -1,11 +1,11 @@
 import { auth } from "@/auth";
 
 /**
- * Resolve the reviewer identity from the authenticated session.
+ * Resolve who is acting (reviewer, author) from the authenticated session.
  *
  * Approval/rejection actions must attribute the decision to the signed-in
- * user, never to a client-supplied value. The middleware already guarantees
- * the caller holds the `approver` role; this guarantees the recorded reviewer
+ * user, never to a client-supplied value. `requireApiRole` has already checked
+ * that the caller holds the `approver` role; this guarantees the recorded reviewer
  * matches that authenticated principal so the audit trail cannot be forged.
  */
 export async function resolveReviewerIdentity(): Promise<string | null> {

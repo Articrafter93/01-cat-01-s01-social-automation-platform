@@ -1,5 +1,10 @@
 import { promptTemplateUpdateSchema } from "@/lib/schemas";
+import { DomainError } from "@/lib/api/errors";
+import { isRowId } from "@/lib/supabase/row-id";
 import { getSupabaseServerClient, hasSupabaseServerConfig } from "@/lib/supabase/server";
+import { TEMPLATE_CHANGED } from "@/lib/template-rules";
+import type { PromptTemplate } from "@/lib/types";
+import { getVisitorId } from "@/server/demo/visitor";
 import { listDemoIntegrations, listDemoPrompts, updateDemoPrompt } from "@/server/repositories/demo-store";
 
 type PromptTemplateRow = {
@@ -28,9 +33,22 @@ function assertNoError(error: { message: string } | null) {
   }
 }
 
+function mapPrompt(prompt: PromptTemplateRow): PromptTemplate {
+  return {
+    id: prompt.id,
+    brand: prompt.brand,
+    channel: prompt.channel as PromptTemplate["channel"],
+    locale: prompt.locale,
+    contentType: prompt.content_type as PromptTemplate["contentType"],
+    version: prompt.version,
+    status: prompt.status,
+    template: prompt.template,
+  };
+}
+
 export async function listPrompts() {
   if (!hasSupabaseServerConfig()) {
-    return listDemoPrompts();
+    return listDemoPrompts(await getVisitorId());
   }
 
   const supabase = getSupabaseServerClient();
@@ -43,56 +61,69 @@ export async function listPrompts() {
 
   assertNoError(error);
 
-  return ((data as PromptTemplateRow[]) ?? []).map((prompt) => ({
-    id: prompt.id,
-    brand: prompt.brand,
-    channel: prompt.channel,
-    locale: prompt.locale,
-    contentType: prompt.content_type,
-    version: prompt.version,
-    status: prompt.status,
-    template: prompt.template,
-  }));
+  return ((data as PromptTemplateRow[]) ?? []).map(mapPrompt);
 }
 
-export async function updatePrompt(id: string, input: unknown) {
+type PromptTemplateUpdate = ReturnType<typeof promptTemplateUpdateSchema.parse>;
+
+/** What the edit changes in the row that was read. Refuses a text written on an older version. */
+function templateChanges(current: PromptTemplateRow, update: PromptTemplateUpdate) {
+  const newText = update.template !== undefined && update.template !== current.template;
+  if (newText && update.version !== undefined && update.version !== current.version) {
+    throw new DomainError(TEMPLATE_CHANGED, 409);
+  }
+
+  return {
+    ...(update.status ? { status: update.status } : {}),
+    ...(newText ? { template: update.template, version: current.version + 1 } : {}),
+    ...(update.locale ? { locale: update.locale } : {}),
+  };
+}
+
+export async function updatePrompt(id: string, input: unknown, author: string) {
   const parsed = promptTemplateUpdateSchema.parse(input);
 
   if (!hasSupabaseServerConfig()) {
-    return updateDemoPrompt(id, parsed);
+    return updateDemoPrompt(await getVisitorId(), id, author, parsed);
   }
 
-  const supabase = getSupabaseServerClient();
-  const updatePayload = {
-    ...(parsed.status ? { status: parsed.status } : {}),
-    ...(parsed.template ? { template: parsed.template } : {}),
-    ...(parsed.locale ? { locale: parsed.locale } : {}),
-  };
-
-  const { data, error } = await supabase.from("prompt_templates").update(updatePayload).eq("id", id).select("*").single();
-
-  if (error?.message?.includes("0 rows")) {
+  // This backend records no event: its execution_events belong to a publication, and a template has none.
+  if (!isRowId(id)) {
     return null;
   }
 
-  assertNoError(error);
+  const supabase = getSupabaseServerClient();
+  const { data: row, error: readError } = await supabase.from("prompt_templates").select("*").eq("id", id).maybeSingle();
+  assertNoError(readError);
+  if (!row) {
+    return null;
+  }
 
-  const prompt = data as PromptTemplateRow;
-  return {
-    id: prompt.id,
-    brand: prompt.brand,
-    channel: prompt.channel,
-    locale: prompt.locale,
-    contentType: prompt.content_type,
-    version: prompt.version,
-    status: prompt.status,
-    template: prompt.template,
-  };
+  const current = row as PromptTemplateRow;
+  const changes = templateChanges(current, parsed);
+  if (Object.keys(changes).length === 0) {
+    return mapPrompt(current);
+  }
+
+  // Only over the version that was read, so two edits that cross cannot both become the next one.
+  const { data, error } = await supabase
+    .from("prompt_templates")
+    .update(changes)
+    .eq("id", id)
+    .eq("version", current.version)
+    .select("*")
+    .maybeSingle();
+  assertNoError(error);
+  if (!data) {
+    throw new DomainError(TEMPLATE_CHANGED, 409);
+  }
+
+  return mapPrompt(data as PromptTemplateRow);
 }
 
 export async function listIntegrations() {
   if (!hasSupabaseServerConfig()) {
-    return listDemoIntegrations();
+    return listDemoIntegrations(await getVisitorId());
   }
 
   const supabase = getSupabaseServerClient();

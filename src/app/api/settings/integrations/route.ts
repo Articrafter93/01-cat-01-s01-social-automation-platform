@@ -1,14 +1,10 @@
-import { z } from "zod";
 import { handleRouteError, ok } from "@/lib/api/responses";
 import { requireApiRole } from "@/server/auth/guard";
 import { listIntegrations } from "@/server/services/settings-service";
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
-    await requireApiRole("admin");
-    z.object({
-      environment: z.string().optional(),
-    }).parse(Object.fromEntries(new URL(request.url).searchParams));
+    await requireApiRole("/api/settings/integrations", "GET");
     return ok(await listIntegrations());
   } catch (error) {
     return handleRouteError(error);

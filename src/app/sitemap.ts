@@ -1,14 +1,10 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
-const base = process.env.APP_BASE_URL ?? "https://social-automation.local";
-
+// Only the pages that open without a session. The rest redirect to the login.
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    { url: `${base}/dashboard`, changeFrequency: "daily", priority: 0.9 },
-    { url: `${base}/approvals`, changeFrequency: "hourly", priority: 0.8 },
-    { url: `${base}/history`, changeFrequency: "daily", priority: 0.7 },
-    { url: `${base}/observability`, changeFrequency: "daily", priority: 0.7 },
-    { url: `${base}/settings`, changeFrequency: "weekly", priority: 0.6 },
-    { url: `${base}/privacy`, changeFrequency: "monthly", priority: 0.4 },
+    { url: `${SITE_URL}/login`, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/privacy`, changeFrequency: "yearly", priority: 0.3 },
   ];
 }

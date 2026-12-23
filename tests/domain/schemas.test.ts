@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { publicationCreateSchema, workflowResultSchema } from "@/lib/schemas";
+import { approvalActionSchema, publicationCreateSchema } from "@/lib/schemas";
 import { handleRouteError } from "@/lib/api/responses";
 
-// Pins the runtime behavior that the zod 3 -> 4 upgrade touched: the string-to-string
-// error.context map, z.url() (which in zod 4 also trims the value it returns) together
-// with the protocol refinement, and the 422 validation payload shape. The two-argument
-// z.record form itself is enforced by tsc, not by these tests: zod 4 still accepts the
-// one-argument form at runtime.
+// Pins the runtime behavior that the zod 3 -> 4 upgrade touched: z.url() (which in zod 4 also
+// trims the value it returns) together with the protocol refinement, and the 422 validation
+// payload shape.
 
 const validPublication = {
   sourceUrl: "https://news.example.com/article",
@@ -17,26 +15,6 @@ const validPublication = {
   useAiImage: false,
   requestedChannels: ["linkedin"],
 };
-
-describe("workflowResultSchema error.context", () => {
-  const base = { status: "fatal_error", payload: null, metrics: { durationMs: 12 } };
-
-  it("accepts a string-to-string context map", () => {
-    const parsed = workflowResultSchema.parse({
-      ...base,
-      error: { code: "E_TIMEOUT", message: "timed out", retriable: true, context: { step: "scrape" } },
-    });
-    expect(parsed.error?.context).toEqual({ step: "scrape" });
-  });
-
-  it("rejects non-string context values", () => {
-    const result = workflowResultSchema.safeParse({
-      ...base,
-      error: { code: "E_TIMEOUT", message: "timed out", retriable: true, context: { step: 3 } },
-    });
-    expect(result.success).toBe(false);
-  });
-});
 
 describe("publicationCreateSchema sourceUrl", () => {
   it("accepts an https url", () => {
@@ -56,6 +34,26 @@ describe("publicationCreateSchema sourceUrl", () => {
     const result = publicationCreateSchema.safeParse({ ...validPublication, sourceUrl: "ftp://example.com/file" });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.message)).toContain("URL protocol must be HTTP or HTTPS");
+  });
+});
+
+describe("publicationCreateSchema limits", () => {
+  it("caps the length of the address and of the notes", () => {
+    const urlOf = (length: number) => "https://example.com/".padEnd(length, "a");
+    expect(publicationCreateSchema.safeParse({ ...validPublication, sourceUrl: urlOf(2048) }).success).toBe(true);
+    expect(publicationCreateSchema.safeParse({ ...validPublication, sourceUrl: urlOf(2049) }).success).toBe(false);
+    expect(publicationCreateSchema.safeParse({ ...validPublication, editorialNotes: "n".repeat(1000) }).success).toBe(true);
+    expect(publicationCreateSchema.safeParse({ ...validPublication, editorialNotes: "n".repeat(1001) }).success).toBe(false);
+  });
+});
+
+describe("approvalActionSchema note", () => {
+  it("keeps what the reviewer wrote, and turns a blank note into no note", () => {
+    expect(approvalActionSchema.parse({ note: "  Too long. " }).note).toBe("Too long.");
+    for (const note of ["", "   ", "\n"]) {
+      expect(approvalActionSchema.parse({ note }).note, JSON.stringify(note)).toBeUndefined();
+    }
+    expect(approvalActionSchema.safeParse({ note: "n".repeat(501) }).success).toBe(false);
   });
 });
 

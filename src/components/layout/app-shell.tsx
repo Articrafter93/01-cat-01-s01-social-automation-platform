@@ -1,9 +1,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BarChart3, Bot, CheckCheck, Clock3, Home, LogOut, Settings2 } from "lucide-react";
-import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { auth, signOut } from "@/auth";
+import { DemoFooter } from "@/components/layout/demo-footer";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { ANNOUNCER_ID } from "@/lib/announcer";
+import { DEMO_BRAND } from "@/lib/brand";
+import { roleLabels } from "@/lib/labels";
 import { cn } from "@/lib/utils";
+import { getRequiredRole } from "@/server/auth/policy";
+import { hasRole } from "@/server/auth/rbac";
 
 const navigation = [
   { href: "/dashboard", label: "Dashboard", icon: Home },
@@ -13,12 +19,6 @@ const navigation = [
   { href: "/observability", label: "Observability", icon: BarChart3 },
   { href: "/settings", label: "Settings", icon: Settings2 },
 ];
-
-const roleLabels: Record<string, string> = {
-  admin: "Administrator",
-  editor: "Editor",
-  approver: "Approver",
-};
 
 export async function AppShell({
   children,
@@ -33,33 +33,49 @@ export async function AppShell({
 }) {
   const session = await auth();
   const userEmail = session?.user?.email ?? "Active session";
-  const roleLabel = roleLabels[session?.user?.role ?? "editor"] ?? "Editor";
+  // The page already called its guard, so there is a role; without one, no link is shown.
+  const role = session?.user?.role;
+  const roleLabel = role ? roleLabels[role] : null;
+  // Same route map the guards use: a link only appears if the page behind it would open.
+  const visibleNavigation = navigation.filter((item) => {
+    const requiredRole = getRequiredRole(item.href);
+    return role && requiredRole && hasRole(role, requiredRole);
+  });
 
   return (
     <div className="min-h-screen px-4 py-4 md:px-6 lg:px-8">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      {/* Filled by the action buttons. It lives here because the card with the button can disappear. */}
+      <p id={ANNOUNCER_ID} role="status" className="sr-only" />
       <div className="mx-auto grid min-h-[calc(100vh-2rem)] max-w-[1600px] gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="flex flex-col rounded-[32px] border border-border/70 bg-card/90 p-5 shadow-panel backdrop-blur-sm">
+        <aside className="flex flex-col rounded-[32px] lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:self-start border border-border/70 bg-card/90 p-5 shadow-panel backdrop-blur-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <p className="text-xs uppercase tracking-[0.22em] text-muted-foreground">Editorial panel</p>
-              <h1 className="mt-2 break-words font-display text-2xl font-semibold leading-tight">Social Automation</h1>
+              <p className="text-xs uppercase tracking-[0.22em] text-muted-foreground">{DEMO_BRAND}</p>
+              <p className="mt-2 break-words font-display text-2xl font-semibold leading-tight">Social Automation</p>
             </div>
-            <span className="shrink-0 rounded-full border border-border bg-background/70 px-3 py-2 text-xs text-muted-foreground">Internal</span>
+            <ThemeToggle />
           </div>
 
-          <div className="mt-8 rounded-[26px] bg-accent/70 p-4">
+          {/* The sidebar is as tall as the window and only the menu scrolls: switching roles is always in view. */}
+          <div className="mt-8 hidden rounded-[26px] bg-accent/70 p-4 lg:[@media(min-height:820px)]:block">
             <p className="text-sm font-semibold">Workspace</p>
             <p className="mt-2 text-xs leading-6 text-muted-foreground">
               Manage drafts, approvals and publications from a single place.
             </p>
           </div>
 
-          <nav className="mt-8 space-y-2">
-            {navigation.map((item) => {
+          <nav aria-label="Main" className="mt-4 flex flex-wrap gap-1 lg:mt-6 lg:block lg:min-h-0 lg:flex-1 lg:space-y-2 lg:overflow-y-auto lg:p-1">
+            {visibleNavigation.map((item) => {
               const Icon = item.icon;
               const active = currentPath === item.href;
               const className = cn(
-                "flex items-center gap-3 rounded-2xl px-4 py-3 text-sm transition-colors duration-180",
+                "flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm transition-colors duration-180 lg:gap-3 lg:px-4 lg:py-3",
                 active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
               );
 
@@ -81,49 +97,47 @@ export async function AppShell({
             })}
           </nav>
 
-          <div className="mt-auto pt-8">
-            <div className="rounded-[22px] border border-border/70 bg-background/60 p-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Session</p>
-              <p className="mt-2 break-words text-sm font-medium leading-snug">{userEmail}</p>
-              <p className="text-xs text-muted-foreground">{roleLabel}</p>
+          <div className="mt-auto pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-border/70 bg-background/60 p-3 lg:block lg:p-4">
+              <div>
+                <p className="hidden text-xs uppercase tracking-[0.18em] text-muted-foreground lg:block">Session</p>
+                <p className="break-words text-sm font-medium leading-snug lg:mt-2">{userEmail}</p>
+                <p className="text-xs text-muted-foreground">{roleLabel}</p>
+              </div>
               {/*
-                Logout via a Node-runtime server action: signOut() clears the
-                Auth.js session cookie and redirects to /login, where the demo
-                account selector + prefilled password let a recruiter re-enter
-                as a different role with minimal friction.
+                Logout via a server action: signOut() clears the
+                Auth.js session cookie and redirects to /login, one click away
+                from another role. The visitor cookie stays, so the next role
+                sees the same data.
               */}
               <form
                 action={async () => {
                   "use server";
                   await signOut({ redirectTo: "/login" });
                 }}
-                className="mt-4"
+                className="lg:mt-4"
               >
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition-colors duration-180 hover:bg-muted"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors duration-180 hover:bg-muted"
                 >
                   <LogOut className="h-4 w-4" />
-                  Sign out
+                  Switch role or sign out
                 </button>
               </form>
             </div>
           </div>
         </aside>
 
-        <main className="rounded-[32px] border border-border/70 bg-card/70 p-5 shadow-panel backdrop-blur-sm md:p-8">
-          <header className="flex flex-col gap-4 border-b border-border/80 pb-6 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground">{eyebrow}</p>
-              <h2 className="mt-3 font-display text-4xl font-semibold tracking-tight">{title}</h2>
-            </div>
-            <div className="rounded-full border border-border bg-background/70 px-4 py-2 text-sm text-muted-foreground">
-              Editorial operation
-            </div>
+        <main id="content" tabIndex={-1} className="min-w-0 rounded-[32px] outline-none border border-border/70 bg-card/70 p-5 shadow-panel backdrop-blur-sm md:p-8">
+          <header className="border-b border-border/80 pb-6">
+            <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground">{eyebrow}</p>
+            <h1 className="mt-3 break-words font-display text-4xl font-semibold tracking-tight">{title}</h1>
           </header>
           <div className="pt-6">{children}</div>
         </main>
       </div>
+      <DemoFooter className="py-5" />
     </div>
   );
 }

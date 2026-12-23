@@ -1,4 +1,7 @@
+import type { ExecutionEvent } from "@/lib/types";
 import { getSupabaseServerClient, hasSupabaseServerConfig } from "@/lib/supabase/server";
+import { getVisitorId } from "@/server/demo/visitor";
+import { computeDashboardMetrics } from "@/server/repositories/demo-seed";
 import { getDemoDashboardData, listDemoExecutions } from "@/server/repositories/demo-store";
 
 type ExecutionEventRow = {
@@ -22,9 +25,9 @@ function assertNoError(error: { message: string } | null) {
   }
 }
 
-export async function listExecutions() {
+export async function listExecutions(): Promise<ExecutionEvent[]> {
   if (!hasSupabaseServerConfig()) {
-    return listDemoExecutions();
+    return listDemoExecutions(await getVisitorId());
   }
 
   const supabase = getSupabaseServerClient();
@@ -45,7 +48,7 @@ export async function listExecutions() {
 
 export async function getDashboardData() {
   if (!hasSupabaseServerConfig()) {
-    return getDemoDashboardData();
+    return getDemoDashboardData(await getVisitorId());
   }
 
   const supabase = getSupabaseServerClient();
@@ -57,27 +60,8 @@ export async function getDashboardData() {
   assertNoError(taskError);
   assertNoError(eventError);
 
-  const typedTasks = (tasks as TaskStatusRow[]) ?? [];
-  const processed = typedTasks.length;
-  const pending = typedTasks.filter((task) => ["draft", "processing", "needs_approval"].includes(task.status)).length;
-  const approved = typedTasks.filter((task) => task.status === "approved").length;
-  const published = typedTasks.filter((task) => task.status === "published").length;
-  const failed = typedTasks.filter((task) => task.status === "failed").length;
-  const tasksByStatus = typedTasks.reduce<Record<string, number>>((acc, task) => {
-    acc[task.status] = (acc[task.status] ?? 0) + 1;
-    return acc;
-  }, {});
-
   return {
-    metrics: {
-      processed,
-      pending,
-      approved,
-      published,
-      failed,
-      failureRate: processed === 0 ? 0 : failed / processed,
-    },
-    tasksByStatus,
+    metrics: computeDashboardMetrics((tasks as TaskStatusRow[]) ?? []),
     recentEvents: ((recentEvents as ExecutionEventRow[]) ?? []).map((event) => ({
       id: event.id,
       taskId: event.task_id,
