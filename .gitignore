@@ -6,6 +6,7 @@ coverage
 dist
 tmp/
 *.tsbuildinfo
+next-env.d.ts
 .claude/settings.local.json
 
 # Transient Playwright MCP artifacts (page snapshots / console logs)

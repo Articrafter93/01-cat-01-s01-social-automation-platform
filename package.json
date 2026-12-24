@@ -10,8 +10,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "test:redis": "vitest run --config vitest.redis.config.mts",
     "test:watch": "vitest"
   },
   "dependencies": {
