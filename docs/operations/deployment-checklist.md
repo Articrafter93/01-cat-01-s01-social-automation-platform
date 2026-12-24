@@ -1,7 +1,7 @@
 # Deployment checklist: live demo
 
 ## Before merging to `main`
-A merge to `main` deploys to production.
+A merge to `main` deploys to production, but the live demo address does not follow it: it is an alias set by hand.
 
 - `npm run typecheck`, `lint`, `test` and `build` pass, and `npm audit` reports nothing.
 - Variables set for Production, by name: `AUTH_SECRET`, `NEXT_PUBLIC_DEMO_AUTH`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `NEXT_PUBLIC_SENTRY_DSN`.
@@ -11,6 +11,10 @@ A merge to `main` deploys to production.
 - Optional: `APP_BASE_URL`, the public address used in canonical links, `robots.txt` and the sitemap. Without it, they point to the live demo.
 
 ## After the deploy
+Check the new version on the project's own domain, which follows `main`. Then move the live demo to it and repeat the checks there:
+
+`vercel alias set <new-deployment-url> social-automation-platform.vercel.app`
+
 - The three roles enter with one click.
 - Create a publication, request approval, reject it with the other role, change a draft, send it again, approve it, and reload: the changes are still there.
 - A private window starts from fresh data.
