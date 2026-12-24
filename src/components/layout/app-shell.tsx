@@ -25,11 +25,14 @@ export async function AppShell({
   currentPath,
   title,
   eyebrow,
+  showAnnouncements = false,
 }: {
   children: ReactNode;
   currentPath: string;
   title: string;
   eyebrow: string;
+  /** For a page where the card with the message goes away with the action. */
+  showAnnouncements?: boolean;
 }) {
   const session = await auth();
   const userEmail = session?.user?.email ?? "Active session";
@@ -51,8 +54,18 @@ export async function AppShell({
         Skip to content
       </a>
       {/* Filled by the action buttons. It lives here because the card with the button can disappear. */}
-      <p id={ANNOUNCER_ID} role="status" className="sr-only" />
-      <div className="mx-auto grid min-h-[calc(100vh-2rem)] max-w-[1600px] gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <p
+        id={ANNOUNCER_ID}
+        role="status"
+        className={
+          showAnnouncements
+            ? // Empty, it is see-through and not hidden: a live region that was hidden may not be read when it fills.
+              "pointer-events-none fixed bottom-6 left-1/2 z-10 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full border border-border bg-card px-5 py-3 text-sm font-medium text-success shadow-panel empty:opacity-0"
+            : "sr-only"
+        }
+      />
+      {/* In one column, the first row is only as tall as the menu: a short page must not stretch it. */}
+      <div className="mx-auto grid min-h-[calc(100vh-2rem)] max-w-[1600px] grid-rows-[auto_1fr] gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-none">
         <aside className="flex flex-col rounded-[32px] lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:self-start border border-border/70 bg-card/90 p-5 shadow-panel backdrop-blur-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">

@@ -21,7 +21,7 @@ export default async function ApprovalsPage() {
   const tasks = (await listPublications()).filter((task) => task.status === "needs_approval");
 
   return (
-    <AppShell currentPath="/approvals" eyebrow="Editorial gate" title="Approval inbox">
+    <AppShell currentPath="/approvals" eyebrow="Editorial gate" title="Approval inbox" showAnnouncements>
       <div className="space-y-6">
         {tasks.length === 0 ? (
           <Card>
