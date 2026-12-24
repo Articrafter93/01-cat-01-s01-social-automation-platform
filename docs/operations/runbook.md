@@ -25,11 +25,11 @@ The app allows each network address 240 requests a minute, 3,000 a day and 30 ne
 
 ## Incident: compromised credential
 1. Rotate it at the provider: Upstash token, `AUTH_SECRET` or the Better Stack key.
-2. Update the variable in the hosting platform and deploy again.
+2. Update the variable in the hosting platform, deploy again and move the live demo to the new deployment.
 3. Check the three roles before closing the incident.
 
 ## Rolling back
-The live demo address is an alias set by hand, so promoting or rolling back a deployment in the hosting platform does not move it. Point it at the previous deployment:
+The live demo address is an alias set by hand, not one of the project's domains, so do not count on a promotion or a rollback in the hosting platform to move it. Point it at the previous deployment:
 
 `vercel alias set <previous-deployment-url> social-automation-platform.vercel.app`
 
