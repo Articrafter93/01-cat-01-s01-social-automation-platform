@@ -1,3 +1,7 @@
+-- Everything lives in its own schema: this database is shared with other projects.
+create schema if not exists cat_01_s01;
+set search_path to cat_01_s01, public;
+
 create extension if not exists "pgcrypto";
 
 create table if not exists publication_tasks (
@@ -11,6 +15,7 @@ create table if not exists publication_tasks (
   brand text not null,
   locale text not null,
   tone text not null,
+  editorial_notes text,
   use_ai_image boolean not null default false,
   requested_channels text[] not null default '{}',
   total_estimated_cost_usd numeric(10,2) not null default 0,
@@ -124,3 +129,17 @@ create trigger trg_publication_tasks_updated_at
 before update on publication_tasks
 for each row
 execute function set_updated_at();
+
+-- Row level security with no policy: only the server key reads or writes. Nothing here is meant to be
+-- reached from a browser with the publishable key.
+alter table publication_tasks enable row level security;
+alter table source_assets enable row level security;
+alter table channel_drafts enable row level security;
+alter table approval_decisions enable row level security;
+alter table publish_attempts enable row level security;
+alter table execution_events enable row level security;
+alter table integration_bindings enable row level security;
+alter table prompt_templates enable row level security;
+
+grant usage on schema cat_01_s01 to service_role;
+grant all on all tables in schema cat_01_s01 to service_role;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/lib/api/errors";
 import { buildPublishIdempotencyKey } from "@/lib/publishing/idempotency";
@@ -10,6 +11,9 @@ import {
   retryTargets,
   shouldRequeueAttempt,
 } from "@/lib/retry-policy";
+import type { Store } from "@/server/repositories/demo-seed";
+import { getDemoPublicationById, retryDemoPublication } from "@/server/repositories/demo-store";
+import { updateState } from "@/server/repositories/persistence";
 
 const ASSET = { normalizedUrl: "https://news.example.com/a", canonicalDate: "2026-11-09" };
 const key = (channel: "linkedin" | "facebook" | "instagram", approvedRevision: number) =>
@@ -118,94 +122,109 @@ describe("shouldRequeueAttempt", () => {
   });
 });
 
-describe("retryDemoPublication (in-memory store)", () => {
+describe("retryDemoPublication (a visitor's copy)", () => {
+  let visitor: string;
   beforeEach(() => {
     // Hermetic: never touch a real Upstash store, whatever the shell has.
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    visitor = randomUUID();
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  // task_001 as seeded: drafts linkedin rev 2, facebook rev 2, instagram rev 1; linkedin approved,
-  // facebook and instagram pending. Its attempts are replaced by the ones each test lists.
-  async function task001(attempts: Array<{ id: string; channel: "linkedin" | "facebook"; revision: number; status: "failed" | "published" | "draft" }>) {
-    const store = await import("@/server/repositories/in-memory-store");
-    const { retryDemoPublication } = await import("@/server/repositories/demo-store");
-    const asset = store.sourceAssets.filter((entry) => entry.taskId === "task_001").sort((a, b) => b.canonicalDate.localeCompare(a.canonicalDate))[0];
-    const keyFor = (channel: "linkedin" | "facebook", approvedRevision: number) =>
-      buildPublishIdempotencyKey({ normalizedUrl: asset.normalizedUrl, canonicalDate: asset.canonicalDate, channel, accountId: `${channel}-main`, approvedRevision });
-    for (let i = store.publishAttempts.length - 1; i >= 0; i--) {
-      if (store.publishAttempts[i].taskId === "task_001") store.publishAttempts.splice(i, 1);
-    }
-    for (const attempt of attempts) {
-      store.publishAttempts.push({ id: attempt.id, taskId: "task_001", channel: attempt.channel, accountId: `${attempt.channel}-main`, idempotencyKey: keyFor(attempt.channel, attempt.revision), status: attempt.status });
-    }
-    const task = store.publicationTasks.find((entry) => entry.id === "task_001")!;
-    task.status = "partially_published";
-    task.metrics.retries = 0;
-    const attemptsOfTask = () => store.publishAttempts.filter((attempt) => attempt.taskId === "task_001").map((attempt) => `${attempt.id}:${attempt.status}`).sort();
-    return { task, retry: () => retryDemoPublication("task_001"), attemptsOfTask };
+  type AttemptInput = { id: string; channel: "linkedin" | "facebook" | "x"; revision: number; status: "failed" | "published" | "draft" };
+
+  // Saves a copy where task_001 has linkedin approved (rev 2), facebook (rev 2) and instagram pending,
+  // and an x draft that skips review. Its attempts are the ones each test lists.
+  async function task001(attempts: AttemptInput[], adjust: (state: Store) => void = () => {}) {
+    await updateState(visitor, (state) => {
+      const asset = state.sourceAssets.find((entry) => entry.taskId === "task_001")!;
+      const task = state.publicationTasks.find((entry) => entry.id === "task_001")!;
+      task.status = "partially_published";
+      task.metrics.retries = 0;
+      state.approvals.find((entry) => entry.taskId === "task_001" && entry.channel === "linkedin")!.status = "approved";
+      state.publishAttempts = attempts.map(({ id, channel, revision, status }) => ({
+        id,
+        taskId: "task_001",
+        channel,
+        accountId: `${channel}-main`,
+        idempotencyKey: buildPublishIdempotencyKey({
+          normalizedUrl: asset.normalizedUrl,
+          canonicalDate: asset.canonicalDate,
+          channel,
+          accountId: `${channel}-main`,
+          approvedRevision: revision,
+        }),
+        status,
+      }));
+      adjust(state);
+    });
   }
 
+  const retry = (id = "task_001") => retryDemoPublication(visitor, id, "approver@example.com");
+  const read = async () => {
+    const publication = (await getDemoPublicationById(visitor, "task_001"))!;
+    return {
+      status: publication.status,
+      retries: publication.metrics.retries,
+      attempts: publication.attempts.map((attempt) => `${attempt.id}:${attempt.status}`).sort(),
+    };
+  };
+  const xDraft = (state: Store) => state.channelDrafts.find((entry) => entry.taskId === "task_001" && entry.channel === "x")!;
+
   it("refuses to retry a task that is already published", async () => {
-    const store = await import("@/server/repositories/in-memory-store");
-    const { retryDemoPublication } = await import("@/server/repositories/demo-store");
-    const published = store.publicationTasks.find((task) => task.status === "published");
-    const error = await retryDemoPublication(published!.id).catch((caught: unknown) => caught);
+    const error = await retry("task_002").catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(DomainError);
     expect((error as DomainError).status).toBe(409);
   });
 
   it("queues again only the current revision of an approved channel", async () => {
-    const { task, retry, attemptsOfTask } = await task001([
+    await task001([
       { id: "li-current", channel: "linkedin", revision: 2, status: "failed" },
       { id: "li-superseded", channel: "linkedin", revision: 1, status: "failed" },
       { id: "fb-unapproved", channel: "facebook", revision: 2, status: "failed" },
+      { id: "x-done", channel: "x", revision: 1, status: "published" },
     ]);
     await retry();
-    expect(attemptsOfTask()).toEqual(["fb-unapproved:failed", "li-current:queued", "li-superseded:failed"]);
-    expect(task.status).toBe("processing");
-    expect(task.metrics.retries).toBe(1);
+    expect(await read()).toEqual({
+      status: "processing",
+      retries: 1,
+      attempts: ["fb-unapproved:failed", "li-current:queued", "li-superseded:failed", "x-done:published"],
+    });
   });
 
-  it("answers 409 and changes nothing when the approved channel is already published", async () => {
-    const { task, retry, attemptsOfTask } = await task001([
+  it("answers 409 and changes nothing when every approved channel is already published", async () => {
+    await task001([
       { id: "li-current", channel: "linkedin", revision: 2, status: "published" },
       { id: "li-superseded", channel: "linkedin", revision: 1, status: "failed" },
+      { id: "x-done", channel: "x", revision: 1, status: "published" },
     ]);
-    const before = attemptsOfTask();
-    const error = await retry().catch((caught: unknown) => caught);
-    expect((error as DomainError).status).toBe(409);
-    expect(task.status).toBe("partially_published");
-    expect(task.metrics.retries).toBe(0);
-    expect(attemptsOfTask()).toEqual(before);
+    const before = await read();
+    await expect(retry()).rejects.toMatchObject({ status: 409 });
+    expect(before).toMatchObject({ status: "partially_published", retries: 0 });
+    expect(await read()).toEqual(before);
   });
 
   it("queues again a failed X attempt whose draft skips review, and keeps it out when the draft needs one", async () => {
-    const store = await import("@/server/repositories/in-memory-store");
-    const { task, retry, attemptsOfTask } = await task001([{ id: "li-current", channel: "linkedin", revision: 2, status: "published" }]);
-    const asset = store.sourceAssets.filter((entry) => entry.taskId === "task_001").sort((a, b) => b.canonicalDate.localeCompare(a.canonicalDate))[0];
-    const xKey = buildPublishIdempotencyKey({ normalizedUrl: asset.normalizedUrl, canonicalDate: asset.canonicalDate, channel: "x", accountId: "x-main", approvedRevision: 1 });
-    const draft = { id: "draft-x", taskId: "task_001", channel: "x" as const, headline: "X", body: "X", characterCount: 1, requiresApproval: true, approvedRevision: 1, validationWarnings: [] };
-    store.channelDrafts.push(draft);
-    store.publishAttempts.push({ id: "x-failed", taskId: "task_001", channel: "x", accountId: "x-main", idempotencyKey: xKey, status: "failed" });
-    try {
-      const error = await retry().catch((caught: unknown) => caught);
-      expect((error as DomainError).status).toBe(409);
-      draft.requiresApproval = false;
-      await retry();
-      expect(attemptsOfTask()).toEqual(["li-current:published", "x-failed:queued"]);
-      expect(task.status).toBe("processing");
-    } finally {
-      store.channelDrafts.splice(store.channelDrafts.indexOf(draft), 1);
-    }
+    const attempts: AttemptInput[] = [
+      { id: "li-current", channel: "linkedin", revision: 2, status: "published" },
+      { id: "x-failed", channel: "x", revision: 1, status: "failed" },
+    ];
+
+    await task001(attempts, (state) => (xDraft(state).requiresApproval = true));
+    await expect(retry()).rejects.toMatchObject({ status: 409 });
+
+    await task001(attempts, (state) => (xDraft(state).requiresApproval = false));
+    await retry();
+    expect(await read()).toMatchObject({ status: "processing", attempts: ["li-current:published", "x-failed:queued"] });
   });
 
   it("stops at the retry limit", async () => {
-    const { task, retry } = await task001([{ id: "li-current", channel: "linkedin", revision: 2, status: "failed" }]);
-    task.metrics.retries = MAX_PUBLICATION_RETRIES;
-    task.status = "failed";
-    const error = await retry().catch((caught: unknown) => caught);
-    expect((error as DomainError).status).toBe(409);
+    await task001([{ id: "li-current", channel: "linkedin", revision: 2, status: "failed" }], (state) => {
+      const task = state.publicationTasks.find((entry) => entry.id === "task_001")!;
+      task.status = "failed";
+      task.metrics.retries = MAX_PUBLICATION_RETRIES;
+    });
+    await expect(retry()).rejects.toMatchObject({ status: 409 });
   });
 });

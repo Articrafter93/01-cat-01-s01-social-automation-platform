@@ -4,19 +4,18 @@ node_modules
 !.env.example
 coverage
 dist
-prisma/dev.db
-prisma/dev.db-journal
 tmp/
 *.tsbuildinfo
+next-env.d.ts
 .claude/settings.local.json
 
 # Transient Playwright MCP artifacts (page snapshots / console logs)
 .playwright-mcp/
-# Loose screenshots at repo root — VFH evidence lives under reports/vfh/
+# Loose screenshots at the root
 /*.png
 .vercel
 
-# Internal process artifacts — excluded from the public portfolio repo (add-to-portfolio 8b)
+# Working notes, kept out of the repository
 comunicacion-cliente/
 comunicacion-clientes/
 reports/

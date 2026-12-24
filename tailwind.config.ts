@@ -35,6 +35,12 @@ const config: Config = {
           foreground: "hsl(var(--danger-foreground))",
         },
       },
+      // Used by the badges and notices (bg-primary/12, bg-warning/18): not in the default scale, so
+      // without these entries Tailwind emits no background at all.
+      opacity: {
+        12: "0.12",
+        18: "0.18",
+      },
       borderRadius: {
         lg: "var(--radius-lg)",
         md: "var(--radius-md)",

@@ -12,34 +12,6 @@ export type PublicationStatus =
 export type ExecutionStatus = "ok" | "needs_approval" | "retryable_error" | "fatal_error" | "skipped";
 export type UserRole = "admin" | "editor" | "approver";
 
-export interface WorkflowEnvelope<TPayload = unknown> {
-  correlationId: string;
-  taskId: string;
-  stage: string;
-  idempotencyKey: string;
-  trace: string[];
-  inputVersion: string;
-  payload: TPayload;
-  attempt: number;
-  requestedChannels: Channel[];
-}
-
-export interface WorkflowResult<TPayload = unknown> {
-  status: ExecutionStatus;
-  payload: TPayload;
-  metrics: {
-    durationMs: number;
-    estimatedCostUsd?: number;
-    retries?: number;
-  };
-  error?: {
-    code: string;
-    message: string;
-    retriable: boolean;
-    context?: Record<string, string>;
-  };
-}
-
 export interface SourceAsset {
   id: string;
   taskId: string;
@@ -64,6 +36,10 @@ export interface ChannelDraft {
   approvedRevision: number;
   validationWarnings: string[];
   imagePrompt?: string;
+  /** Written by the demo itself (lib/simulated-drafts.ts) or part of its sample data: no AI model was called. */
+  simulated?: boolean;
+  /** A person changed the text, so it is no longer the one the demo wrote. */
+  edited?: boolean;
 }
 
 export interface ApprovalDecision {
@@ -84,19 +60,24 @@ export interface PublishAttempt {
   idempotencyKey: string;
   status: "draft" | "queued" | "published" | "failed";
   publishedAt?: string;
+  /** When a failed or queued attempt got there. The Supabase tables do not keep it. */
+  statusAt?: string;
   externalPostId?: string;
   lastError?: string;
 }
 
 export interface ExecutionEvent {
   id: string;
-  taskId: string;
+  /** Null for a change that belongs to no publication, such as an edited template. */
+  taskId: string | null;
   stage: string;
   status: ExecutionStatus;
   message: string;
   createdAt: string;
   latencyMs: number;
   estimatedCostUsd: number;
+  /** Not measured: a step of the sample data, or one the demo skips. */
+  simulated?: boolean;
 }
 
 export interface IntegrationBinding {
@@ -117,6 +98,8 @@ export interface PromptTemplate {
   version: number;
   status: "draft" | "active";
   template: string;
+  /** When it last changed. The Supabase table does not keep it. */
+  updatedAt?: string;
 }
 
 export interface PublicationTask {
@@ -130,6 +113,7 @@ export interface PublicationTask {
   brand: string;
   locale: string;
   tone: string;
+  editorialNotes?: string;
   useAiImage: boolean;
   requestedChannels: Channel[];
   createdAt: string;
@@ -139,6 +123,8 @@ export interface PublicationTask {
     totalEstimatedCostUsd: number;
     totalLatencyMs: number;
     retries: number;
+    /** The cost comes with the sample data: nothing was spent. */
+    simulated?: boolean;
   };
 }
 

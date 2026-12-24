@@ -1,50 +1,72 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authConfig } from "@/auth.config";
-import { DEMO_PASSWORD } from "@/lib/demo-accounts";
 
-// Calls the real Credentials authorize function from auth.config.ts.
-type Authorize = (credentials: Record<string, string>) => Promise<{ email: string; role: string } | null>;
+// Calls the real Credentials authorize function and the real jwt callback from auth.config.ts.
+type Authorize = (credentials: Record<string, unknown>) => Promise<{ email: string; role: string } | null>;
 const authorize = (authConfig.providers[0] as unknown as { options: { authorize: Authorize } }).options.authorize;
+const readToken = authConfig.callbacks.jwt as unknown as (params: { token: Record<string, unknown> }) => Record<string, unknown> | null;
 
-// Hermetic: whatever Supabase variables the shell has, these tests run on the local demo store.
+// Hermetic: whatever the shell has, these tests start with the switch on and no Supabase backend.
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_DEMO_AUTH", "enabled");
+  vi.stubEnv("DATA_SOURCE_MODE", "");
+  vi.stubEnv("APP_DATA_SOURCE", "");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("demo credentials authorize", () => {
-  it("signs in a demo account with the demo password, with the account's role", async () => {
-    const user = await authorize({ email: "admin@antigravity.local", password: DEMO_PASSWORD });
-    expect(user).toMatchObject({ email: "admin@antigravity.local", role: "admin" });
+function configureSupabase() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role");
+}
+
+describe("one-click demo access", () => {
+  it("signs in each listed role with its own account", async () => {
+    for (const role of ["editor", "approver", "admin"]) {
+      expect(await authorize({ role })).toMatchObject({ role, email: `${role}@example.com` });
+    }
   });
 
-  it("rejects a demo account with any other password of 8 or more characters", async () => {
-    expect(await authorize({ email: "admin@antigravity.local", password: "any-other-password" })).toBeNull();
+  it("rejects anything outside the closed list", async () => {
+    for (const role of ["superadmin", "ADMIN", "", undefined, ["admin"], { role: "admin" }]) {
+      expect(await authorize({ role }), String(role)).toBeNull();
+    }
+    expect(await authorize({ email: "admin@example.com", password: "demo-access" })).toBeNull();
   });
 
-  it("rejects an email that only contains a role name", async () => {
-    expect(await authorize({ email: "superadmin@antigravity.local", password: DEMO_PASSWORD })).toBeNull();
-    expect(await authorize({ email: "approver@example.com", password: DEMO_PASSWORD })).toBeNull();
-  });
-
-  it("is off in a production build unless the exhibition flag opts in", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it("lets nobody in while the switch is off, in development and in production", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_AUTH", "");
-    vi.stubEnv("DATA_SOURCE_MODE", "");
-    expect(await authorize({ email: "admin@antigravity.local", password: DEMO_PASSWORD })).toBeNull();
-
-    vi.stubEnv("NEXT_PUBLIC_DEMO_AUTH", "enabled");
-    expect(await authorize({ email: "admin@antigravity.local", password: DEMO_PASSWORD })).toMatchObject({ role: "admin" });
+    for (const environment of ["development", "production"]) {
+      vi.stubEnv("NODE_ENV", environment);
+      expect(await authorize({ role: "admin" }), environment).toBeNull();
+    }
   });
 
-  it("is off in a production build with a Supabase backend, even with the flag: no public password on real data", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it("stays off with a Supabase backend, even with the switch on: no open door to real data", async () => {
+    configureSupabase();
+    expect(await authorize({ role: "admin" })).toBeNull();
+  });
+});
+
+describe("open sessions", () => {
+  it("last 24 hours, like the visitor's data", () => {
+    expect(authConfig.session.maxAge).toBe(60 * 60 * 24);
+  });
+
+  it("takes the role from the list, not from the token", () => {
+    expect(readToken({ token: { email: "editor@example.com", role: "admin" } })).toMatchObject({ role: "editor" });
+  });
+
+  it("ends when the account is not listed, the switch goes off or a backend appears", () => {
+    expect(readToken({ token: { email: "someone@example.com", role: "admin" } })).toBeNull();
+
+    vi.stubEnv("NEXT_PUBLIC_DEMO_AUTH", "");
+    expect(readToken({ token: { email: "admin@example.com" } })).toBeNull();
+
     vi.stubEnv("NEXT_PUBLIC_DEMO_AUTH", "enabled");
-    vi.stubEnv("DATA_SOURCE_MODE", "");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role");
-    expect(await authorize({ email: "admin@antigravity.local", password: DEMO_PASSWORD })).toBeNull();
+    configureSupabase();
+    expect(readToken({ token: { email: "admin@example.com" } })).toBeNull();
   });
 });

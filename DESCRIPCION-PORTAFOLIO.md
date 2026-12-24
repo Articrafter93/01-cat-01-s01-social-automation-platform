@@ -1,41 +1,37 @@
 # PORTFOLIO DESCRIPTION
 
-**Project:** Social Automation Platform (CAT-01-S01)
-**Status:** Final approval seal active
-**Category:** CAT-01 — Operational Automations
-**Version:** commit `eb4e61e`
+**Project:** Social Automation Platform
+**Category:** Operational Automations
 **Public URL:** https://social-automation-platform.vercel.app
 **Repository:** https://github.com/Articrafter93/01-cat-01-s01-social-automation-platform
 
 ## Executive summary
-An editorial control center for a social-publishing automation pipeline. It turns a single source URL (article or YouTube) into multi-channel social drafts that move through an approval gate, an auditable execution timeline, and idempotent publishing — so a fragile scrape → AI → publish chain becomes a traceable, governed operation.
+An editorial control center for social publishing. A source URL (article or YouTube) becomes one draft per channel, and the drafts move through an approval gate, a timeline that names who did what, and retries that never post twice. In the demo, extraction, copywriting and publishing are simulated and labeled as such.
 
 ## Purpose and goals
-Show that a "post everything everywhere" automation can be **safe and reviewable**: editorial control before anything goes out, role separation, a full audit trail, and no duplicate posts across channels. The asset demonstrates production-grade backend discipline (RBAC, idempotency, SSRF hardening) inside a sandbox-first demo.
+Show that a "post everything everywhere" automation can be **safe and reviewable**: editorial control before anything goes out, role separation, a full audit trail, and no duplicate posts across channels.
 
 ## What it can do
-- Ingest a source and generate per-channel drafts (LinkedIn, Facebook, Instagram, X, Threads).
-- Role-gated approve / reject / request-changes with a complete event timeline.
-- Retry that preserves the publish idempotency key (no duplicate posts).
-- Role-aware UI (admin / approver / editor) with access-denied gating and an operational metrics dashboard.
+- Create a publication and get simulated drafts for LinkedIn, Facebook, Instagram, X and Threads.
+- Request approval, approve and reject by role, with every decision in the timeline.
+- Change the text of a rejected draft and send it again, as a new revision.
+- Retry only the channel that failed, keeping its idempotency key.
+- See what happened on each channel, and when.
+- Show each role only what it can do, and explain why when a page is off limits.
+- Give every visitor a private copy of the data, deleted 24 hours after the last change.
 
 ## Architecture and framework
-Next.js (App Router) with server actions and middleware-enforced RBAC. Auth.js handles sandbox sessions with a deliberate production opt-in for the demo login. The data layer is dual-mode: Supabase Postgres when configured, otherwise a sandbox store that — to survive Vercel's stateless serverless runtime — persists to **Upstash Redis via key-prefix pooling**. Ingestion is guarded by an SSRF-hardened URL policy and HTML sanitization.
+Next.js 16 (App Router) with server-side role guards on every page and route handler; the proxy is only a first filter. Auth.js handles the one-click demo sessions, checked against a closed list and off unless a switch is on. Each visitor's copy lives in **Upstash Redis** and is written only if nobody changed it since it was read. A Supabase path exists in code and is tested against a fake client; it is not connected. Source URLs go through a policy that blocks private addresses, and the demo never downloads them.
 
 ## Tools involved
-<!-- dependency | level | limit -->
-- **Vercel** (hosting/deploy) — `GRATIS_INDEFINIDO` (Hobby free tier).
-- **Upstash Redis** (serverless persistence) — `GRATIS_CON_LIMITE` (free tier: 1 DB, ~500K commands/month, 256 MB; key-prefix pooling shares the single free DB).
-- **Auth.js / NextAuth** (sandbox RBAC) — no external cost.
-- Libraries: Next.js, TypeScript, Tailwind CSS, Zod, Prisma client, `sanitize-html`, Vitest.
+- **Vercel** (hosting/deploy) — free, with no time limit (Hobby plan).
+- **Upstash Redis** (each visitor's copy) — free, with limits (1 database, 500K commands a month and about 250 MB, shared with other demos by key prefix).
+- **Better Stack** (uptime monitor and error tracking) — free plan.
+- **Auth.js / NextAuth** (demo sessions) — no external cost.
+- Libraries: Next.js, TypeScript, Tailwind CSS, Zod, Sentry SDK, Vitest.
 
 ## Integrations and external services
-Deployed demo runs sandbox-first: scraping, AI generation and channel publishing are **simulated** (no live third-party API calls). The data layer is Supabase-ready; the live demo persists to Upstash Redis. n8n orchestration is defined as a contract (`n8n/`) for production wiring.
-
-## Final approval evidence
-- `SELLO DE APROBACION FINAL.md` — active (2026-06-27).
-- Vercel deploy `READY` + second human functional verification (VFH) on the live URL, developer-confirmed.
-- Deployed commit: `eb4e61e`.
+No social network, AI model or n8n instance is connected. n8n is designed as the execution engine: `n8n/` holds the JSON contracts and the description of each workflow.
 
 ## Guide for recruiter or client
-Open the public URL, pick a demo account from the login selector (password is pre-filled), and you land in the editorial panel. Create a publication from a URL, send it through the approval gate, approve it as the approver role, and watch the audit timeline update — state stays consistent across views. Try `/settings` as a non-admin to see role gating block you with a visible message. Everything is sandbox data; no real accounts or sends.
+Open the public URL and pick a role: no account and no password. Enter as Editor, create a publication and request approval. Switch to Approver and reject it with a reason. Back as Editor, change a draft and send it again; then approve it and look at the timeline. Then open the publication with a failed channel and retry it. Quillstone Media, the publisher in the demo, is a fictional company, and all the data is sandbox data.

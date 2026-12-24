@@ -1,19 +1,36 @@
 import type { UserRole } from "@/lib/types";
 
-// Sandbox demo accounts for the portfolio exhibition, shared by the login page (selector and
-// prefilled password) and by the credentials check in auth.config.ts, so the two cannot drift.
-// The password is public on purpose: the login page prefills it (demo-auth exception). These are
-// never real credentials.
-export const DEMO_PASSWORD = "demo-access";
-
+// The closed list of demo accounts, shared by the login page and by the server-side check in
+// auth.config.ts, so the two cannot drift. There is no password: entering is one click, it works only
+// while the demo switch is on, and it can never reach a real backend (server/auth/policy.ts).
 export interface DemoAccount {
-  email: string;
   role: UserRole;
+  email: string;
+  name: string;
   label: string;
+  description: string;
 }
 
 export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
-  { email: "editor@antigravity.local", role: "editor", label: "Editor — creates and requests approval" },
-  { email: "approver@antigravity.local", role: "approver", label: "Approver — approves and watches" },
-  { email: "admin@antigravity.local", role: "admin", label: "Admin — internal configuration" },
+  {
+    role: "editor",
+    email: "editor@example.com",
+    name: "Demo Editor",
+    label: "Editor",
+    description: "Creates publications, edits the drafts and asks for approval.",
+  },
+  {
+    role: "approver",
+    email: "approver@example.com",
+    name: "Demo Approver",
+    label: "Approver",
+    description: "Approves, rejects and retries. Follows every step.",
+  },
+  {
+    role: "admin",
+    email: "admin@example.com",
+    name: "Demo Admin",
+    label: "Admin",
+    description: "Everything above, plus connections and templates.",
+  },
 ];

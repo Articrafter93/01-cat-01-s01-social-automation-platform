@@ -3,7 +3,7 @@ node_modules/
 .next/cache/
 coverage/
 
-# Internal process scaffolding (never recruiter-facing in deploy)
+# Working notes and documents, not needed to run the app
 comunicacion-cliente/
 comunicacion-clientes/
 docs/
@@ -12,7 +12,7 @@ runbooks/
 policies/
 n8n/
 
-# Project control artifacts
+# Local files and tests
 *.log
 .env*
 .git/

@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_DEMO_AUTH: enabled
+          NEXT_TELEMETRY_DISABLED: "1"
+      - run: npm audit
+
+  redis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Speaks the Upstash REST API in front of a plain Redis, so the app's own client runs unchanged.
+      rest:
+        image: hiett/serverless-redis-http:0.0.10@sha256:65128347949bca511e448fd7238780d624573d74c22b79155a7563db19e9b678
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: ci-only-token
+          SRH_CONNECTION_STRING: redis://redis:6379
+        ports:
+          - 8079:80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+      # One step per piece, so the name of the red one says which piece failed.
+      - name: Redis answers
+        run: docker exec "$REDIS" redis-cli ping
+        env:
+          REDIS: ${{ job.services.redis.id }}
+      - name: REST proxy reaches Redis
+        run: |
+          curl --silent --show-error --fail-with-body --retry 15 --retry-delay 2 --retry-all-errors \
+            --header "Authorization: Bearer ci-only-token" --json '["PING"]' http://localhost:8079 | tee answer.json
+          grep --quiet PONG answer.json
+      - name: The app saves against a real Redis
+        run: npm run test:redis
+        env:
+          UPSTASH_REDIS_REST_URL: http://localhost:8079
+          UPSTASH_REDIS_REST_TOKEN: ci-only-token
+      - name: Redis log
+        if: failure()
+        run: docker logs "$REDIS"
+        env:
+          REDIS: ${{ job.services.redis.id }}
+      - name: REST proxy log
+        if: failure()
+        run: docker logs "$REST"
+        env:
+          REST: ${{ job.services.rest.id }}

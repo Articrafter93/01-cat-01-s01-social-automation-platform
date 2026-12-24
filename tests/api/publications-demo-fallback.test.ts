@@ -16,11 +16,14 @@ vi.mock("@/lib/supabase/server", () => ({
   hasSupabaseServerConfig: () => false,
 }));
 
+// The visitor comes from a cookie, which only exists inside a real request.
+vi.mock("@/server/demo/visitor", () => ({ getVisitorId: async () => "33333333-3333-4333-8333-333333333333" }));
+
 describe("publication local fallback", () => {
   beforeEach(() => {
     process.env.ALLOWED_SCRAPE_HOSTS = "news.example.com";
     // Hermetic on purpose: whatever Upstash credentials the shell has, this test must use the pure
-    // in-memory store and never call the real service. Empty values turn persistence off.
+    // local store and never call the real service. Empty values turn persistence off.
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
   });
@@ -38,12 +41,12 @@ describe("publication local fallback", () => {
     const created = await createPublication({
       sourceUrl: "https://news.example.com/article",
       sourceType: "article",
-      brand: "Antigravity",
+      brand: "Quillstone Media",
       locale: "en-US",
       tone: "Analytical premium",
       useAiImage: true,
       requestedChannels: ["linkedin", "facebook"],
-    });
+    }, "editor@example.com");
 
     const publications = await listPublications();
 

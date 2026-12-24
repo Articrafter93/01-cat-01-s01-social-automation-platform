@@ -5,7 +5,7 @@ import { getPublicationById } from "@/server/services/publications-service";
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireApiRole("editor");
+    await requireApiRole("/api/publications/[id]", "GET");
     const { id } = z.object({ id: z.string().min(1) }).parse(await params);
     const publication = await getPublicationById(id);
 

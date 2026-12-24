@@ -1,3 +1,4 @@
+import { count } from "@/lib/labels";
 import { buildPublishIdempotencyKey } from "@/lib/publishing/idempotency";
 import type { ApprovalDecision, Channel, ChannelDraft, PublicationStatus, PublishAttempt } from "@/lib/types";
 
@@ -108,7 +109,10 @@ export function planRetry(attempts: RetryAttempt[], targets: RetryTarget[]): Ret
 
 // The event text, from what was actually written.
 export function retryEventMessage(requeued: number, created: number): string {
-  return `Manual retry queued ${requeued} existing attempt(s) again and ${created} new one(s), keeping their idempotency keys.`;
+  const keys = requeued + created === 1 ? "its idempotency key" : "their idempotency keys";
+  if (requeued === 0) return `Queued ${count(created, "new attempt")}, with ${keys}.`;
+  const added = created > 0 ? ` and ${count(created, "new one")}` : "";
+  return `Queued ${count(requeued, "existing attempt")} again${added}, keeping ${keys}.`;
 }
 
 // Why the Retry button is off for this publication, from the same rules the API applies.
