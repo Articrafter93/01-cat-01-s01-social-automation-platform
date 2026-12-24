@@ -1,6 +1,6 @@
 # Operations runbook: live demo
 
-The live demo runs on Vercel, keeps each visitor's copy in Upstash Redis and sends errors to Better Stack Errors. Better Stack also checks the public address every three minutes and sends an email when it is down.
+The live demo runs on Vercel, keeps each visitor's copy in Upstash Redis and sends errors to Better Stack Errors. Better Stack also checks the public address every three minutes and sends an email when it is down. A new deploy reaches the live demo only when its address is moved to it, as `deployment-checklist.md` explains.
 
 ## Where to look
 - **Requests and status codes:** the project's runtime logs in Vercel, filtered by path.
@@ -25,10 +25,14 @@ The app allows each network address 240 requests a minute, 3,000 a day and 30 ne
 
 ## Incident: compromised credential
 1. Rotate it at the provider: Upstash token, `AUTH_SECRET` or the Better Stack key.
-2. Update the variable in the hosting platform and deploy again.
+2. Update the variable in the hosting platform, deploy again and move the live demo to the new deployment.
 3. Check the three roles before closing the incident.
 
 ## Rolling back
-Promote the previous production deployment in the hosting platform. Visitors' copies do not depend on the build, unless the key prefix in `src/server/repositories/persistence.ts` changed.
+The live demo address is an alias set by hand, not one of the project's domains, so do not count on a promotion or a rollback in the hosting platform to move it. Point it at the previous deployment:
+
+`vercel alias set <previous-deployment-url> social-automation-platform.vercel.app`
+
+The same command with the newer deployment undoes it. Visitors' copies do not depend on the build, unless the key prefix in `src/server/repositories/persistence.ts` changed.
 
 Look at what the previous version was before going back. The one before the private copies (commit `4d66a38`) keeps a single copy for everybody and asks for a password, so going back to it brings both behaviors back. Use it only to buy time while the fix is on its way.
